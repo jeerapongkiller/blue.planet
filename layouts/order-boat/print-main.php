@@ -12,6 +12,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700;800&display=swap" rel="stylesheet">
 
     <!-- BEGIN: Theme CSS-->
     <link rel="stylesheet" type="text/css" href="app-assets/css/bootstrap.css">
@@ -28,6 +29,11 @@
             size: A4;
             margin: 0;
             padding: 0;
+        }
+
+        <?php } elseif (isset($_GET['action']) && $_GET['action'] == "print") { ?>@page {
+            size: A4 portrait;
+            margin: 7mm;
         }
 
         <?php } else { ?>@page {
@@ -61,6 +67,12 @@
             width: 100%;
         }
 
+        /* Pace loader (from vendors.min.js) has no CSS on this page: its bar overflows 2x page width
+           and makes the browser shrink the whole printout to fit */
+        .pace {
+            display: none !important;
+        }
+
         .table-noline th,
         .table-noline td {
             border: none !important;
@@ -89,7 +101,9 @@
             let s = today.getSeconds();
             m = checkTime(m);
             s = checkTime(s);
-            document.getElementById('span-time').innerHTML = h + ":" + m + ":" + s;
+            const timeEl = document.getElementById('span-time');
+            if (!timeEl) return;
+            timeEl.innerHTML = h + ":" + m + ":" + s;
             setTimeout(startTime, 1000);
         }
 
@@ -104,6 +118,15 @@
             startTime();
 
             document.title = document.getElementById('name_img').value;
+
+            // Boat sheet (action=print) paginates itself: wait for fonts, build pages, then print
+            if (window.orderBoatPrint && typeof window.orderBoatPrint.build === 'function') {
+                window.orderBoatPrint.ready().then(() => {
+                    window.orderBoatPrint.build();
+                    setTimeout(() => window.print(), 60);
+                });
+                return;
+            }
             window.print(document.getElementById('div-boat-job-image'));
         });
     </script>

@@ -190,143 +190,344 @@ if (isset($_GET['action']) && $_GET['action'] == "print" && !empty($_GET['date_t
                 $mange['guide'][] = !empty($manage['guide']) ? $manage['guide'] : '';
             }
         }
+
+        # --- build print data (rendered & paginated by JS below) --- #
+        $print_boats = [];
+        if (!empty($mange['id'])) {
+            for ($i = 0; $i < count($mange['id']); $i++) {
+                $mid = $mange['id'][$i];
+                $rows = [];
+                $sum = ['adult' => 0, 'child' => 0, 'infant' => 0, 'foc' => 0];
+                if (!empty($book['id'][$mid])) {
+                    foreach ($book['id'][$mid] as $a => $id) {
+                        $row_adult = array_sum($adult[$id] ?? []);
+                        $row_child = array_sum($child[$id] ?? []);
+                        $row_infant = array_sum($infant[$id] ?? []);
+                        $row_foc = array_sum($foc[$id] ?? []);
+                        $sum['adult'] += $row_adult;
+                        $sum['child'] += $row_child;
+                        $sum['infant'] += $row_infant;
+                        $sum['foc'] += $row_foc;
+
+                        $start = $book['start_pickup'][$mid][$a] ?? '';
+                        $end = $book['end_pickup'][$mid][$a] ?? '';
+                        $time = ($start !== '' && $start !== '00:00') ? $start . (($end !== '' && $end !== '00:00') ? ' - ' . $end : '') : '';
+
+                        $extras = !empty($bec_name[$id]) ? implode(' : ', $bec_name[$id]) : '';
+                        $bo_note = $book['note'][$mid][$a] ?? '';
+                        $remark = $extras . ($bo_note !== '' ? ($extras !== '' ? ' / ' : '') . $bo_note : '');
+
+                        $cot_value = $book['cot'][$mid][$a] ?? 0;
+
+                        $rows[] = [
+                            'time'     => $time,
+                            'car'      => $managet['car'][$id][1] ?? '',
+                            'driver'   => $managet['driver'][$id][1] ?? '',
+                            'hotel'    => (($pickup_type[$id] ?? 0) == 1) ? (!empty($hotel_name[$id]) ? $hotel_name[$id] : ($outside[$id] ?? '')) : 'เดินทางมาเอง',
+                            'zone'     => trim($zone_pickup[$id] ?? '', ' ()'),
+                            'guest'    => $book['cus_name'][$mid][$a] ?? '',
+                            'phone'    => $book['telephone'][$mid][$a] ?? '',
+                            'nation'   => trim($book['nation_name'][$mid][$a] ?? '', ' ()'),
+                            'voucher'  => !empty($book['voucher'][$mid][$a]) ? $book['voucher'][$mid][$a] : ($book['book_full'][$mid][$a] ?? ''),
+                            'agent'    => $book['comp_name'][$mid][$a] ?? '',
+                            'program'  => $product_name[$id] ?? '',
+                            'category' => !empty($category_name[$id]) ? implode(', ', $category_name[$id]) : '',
+                            'language' => $language[$id] ?? '',
+                            'adult'    => $row_adult,
+                            'child'    => $row_child,
+                            'infant'   => $row_infant,
+                            'foc'      => $row_foc,
+                            'cot'      => $cot_value > 0 ? number_format($cot_value) : '',
+                            'remark'   => $remark,
+                        ];
+                    }
+                }
+                $first_bo_id = $book['id'][$mid][0] ?? 0;
+                $print_boats[] = [
+                    'name'       => $mange['boat_name'][$i],
+                    'guide'      => $mange['guide_name'][$i],
+                    'counter'    => $mange['counter'][$i],
+                    'color_name' => $mange['color_name'][$i],
+                    'color_hex'  => $mange['color_hex'][$i],
+                    'text_color' => $mange['text_color'][$i],
+                    'darken'     => $darken[$first_bo_id] ?? '',
+                    'note'       => $mange['note'][$i],
+                    'sum'        => $sum,
+                    'rows'       => $rows,
+                ];
+            }
+        }
+        $print_date_text = date('j F Y', strtotime($date_travel));
 ?>
-        <div class="job-sheet" id="div-boat-job-image" style="background-color: #FFF;">
-            <!-- Header starts -->
-            <div class="card-body pb-0">
-                <div class="row">
-                    <span class="col-6 brand-logo"><img src="app-assets/images/logo/logo-500.png" height="50"></span>
-                    <span class="col-6 text-right" style="color: #000;">
-                        บริษัท บลู แพลนเน็ต ฮอลิเดย์ จํากัด </br>
-                        124/343 หมู่ที่ 5 ตำบลรัษฎา อําเภอเมือง จังหวัดภูเก็ต 83000 </br>
-                        <span id="span-time"></span>
-                    </span>
-                </div>
-                <div class="text-center card-text">
-                    <h4 class="font-weight-bolder">ใบจัดเรือ</h4>
-                    <div class="badge badge-pill badge-light-danger">
-                        <h5 class="m-0 pl-1 pr-1 text-danger"><?php echo date('j F Y', strtotime($date_travel)); ?></h5>
-                    </div>
-                </div>
-            </div>
-            <!-- Header ends -->
-            <!-- Body starts -->
-            <?php
-            if (!empty($mange['id'])) {
-                for ($i = 0; $i < count($mange['id']); $i++) {
-            ?>
-                    <div class="d-flex justify-content-between align-items-center header-actions mx-1 row mt-75 pt-1">
-                        <div class="col-4 text-left text-bold h4"></div>
-                        <div class="col-4 text-center text-bold h1"><?php echo $mange['boat_name'][$i]; ?></div>
-                        <div class="col-4 text-right mb-50"></div>
-                    </div>
+        <!-- CSS: A4 portrait boat sheet (prefix: order__print) -->
+        <style>
+            .order__print-pages { font-family: "Noto Sans Thai", "Prompt", Tahoma, sans-serif; color: #111827; }
+            .order__print-pages * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; color-adjust: exact; }
+            /* 741px = A4 width (210mm) minus 7mm margins each side at 96dpi */
+            .order__print-page { width: 741px; margin: 16px auto; background: #fff; box-shadow: 0 0 0 1px #dfe7f1, 0 10px 30px rgba(31, 54, 83, .08); padding: 0; }
+            .order__print-measure { position: absolute; left: -20000px; top: 0; visibility: hidden; pointer-events: none; }
+            .order__print-measure .order__print-page { margin: 0; box-shadow: none; }
 
-                    <table class="tableprint">
-                        <thead <?php echo !empty($darken[$book['id'][$mange['id'][$i]][0]]) ? 'bgcolor="#' . $darken[$book['id'][$mange['id'][$i]][0]] . '" style="color: #FFF"' : 'class="bg-light"'; ?>>
-                            <tr>
-                                <td colspan="6">ไกด์ : <?php echo $mange['guide_name'][$i]; ?></td>
-                                <td colspan="6">เคาน์เตอร์ : <?php echo $mange['counter'][$i]; ?></td>
-                                <td colspan="3" style="background-color: <?php echo $mange['color_hex'][$i]; ?>; <?php echo $mange['text_color'][$i] != '' ? 'color: ' . $mange['text_color'][$i] . ';' : ''; ?>">
-                                    สี : <?php echo $mange['color_name'][$i]; ?>
-                                </td>
-                            </tr>
-                            <tr>
-                                <th width="5%">เวลารับ</th>
-                                <th width="5%">Driver</th>
-                                <th width="24%">โปรแกรม</th>
-                                <th width="15%">เอเยนต์</th>
-                                <th width="15%">ชื่อลูกค้า</th>
-                                <th>ภาษา (ไกด์)</th>
-                                <th width="5%">V/C</th>
-                                <th>โรงแรม</th>
-                                <th>โซน</th>
-                                <th class="text-center" width="1%">A</th>
-                                <th class="text-center" width="1%">C</th>
-                                <th class="text-center" width="1%">Inf</th>
-                                <th class="text-center" width="1%">FOC</th>
-                                <!-- <th class="text-center">รวม</th> -->
-                                <th width="5%">COT</th>
-                                <th>Remark</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php
-                            $total_tourist = 0;
-                            $total_adult = 0;
-                            $total_child = 0;
-                            $total_infant = 0;
-                            $total_foc = 0;
-                            if (!empty($book['id'][$mange['id'][$i]])) {
-                                for ($a = 0; $a < count($book['id'][$mange['id'][$i]]); $a++) {
-                                    $id = $book['id'][$mange['id'][$i]][$a];
-                                    $total_tourist = $total_tourist + array_sum($adult[$id]) + array_sum($child[$id]) + array_sum($infant[$id]) + array_sum($foc[$id]);
-                                    $total_adult = $total_adult + array_sum($adult[$id]);
-                                    $total_child = $total_child + array_sum($child[$id]);
-                                    $total_infant = $total_infant + array_sum($infant[$id]);
-                                    $total_foc = $total_foc + array_sum($foc[$id]);
-                                    $class_tr = ($a % 2 == 1) ? 'table-active' : '';
-                            ?>
-                                    <tr class="<?php echo $class_tr; ?>">
-                                        <td class="bg-primary bg-lighten-4"><?php echo $book['start_pickup'][$mange['id'][$i]][$a] != '00:00' ? $book['start_pickup'][$mange['id'][$i]][$a] . ' - ' . $book['end_pickup'][$mange['id'][$i]][$a] : ''; ?></td>
-                                        <td style="padding: 5px;">
-                                            <?php echo (!empty($managet['car'][$id][1])) ? '<b>Pickup : </b>' . $managet['car'][$id][1] : '';
-                                            echo (!empty($managet['driver'][$id][1])) ? $managet['driver'][$id][1] : '';  ?>
-                                        </td>
-                                        <td><?php echo $product_name[$id];
-                                            if (!empty($category_name[$id])) {
-                                                echo ' (';
-                                                for ($c = 0; $c < count($category_name[$id]); $c++) {
-                                                    echo $c > 0 ? ', ' . $category_name[$id][$c] : $category_name[$id][$c];
-                                                }
-                                            }
-                                            echo ')'; ?></td>
-                                        <td><?php echo $book['comp_name'][$mange['id'][$i]][$a]; ?></td>
-                                        <td><?php echo !empty($book['telephone'][$mange['id'][$i]][$a]) ? $book['cus_name'][$mange['id'][$i]][$a] . ' <br>(' . $book['telephone'][$mange['id'][$i]][$a] . ') ' . $book['nation_name'][$mange['id'][$i]][$a] : $book['cus_name'][$mange['id'][$i]][$a] . $book['nation_name'][$mange['id'][$i]][$a]; ?></td>
-                                        <td class="text-nowrap"><?php echo !empty($language[$id]) ? $language[$id] : ''; ?></td>
-                                        <td><?php echo !empty($book['voucher'][$mange['id'][$i]][$a]) ? $book['voucher'][$mange['id'][$i]][$a] : $book['book_full'][$mange['id'][$i]][$a]; ?></td>
-                                        <td class="cell-fit"><?php echo ($pickup_type[$id] == 1) ? (!empty($hotel_name[$id])) ? $hotel_name[$id] : $outside[$id] : 'เดินทางมาเอง'; ?></td>
-                                        <td class="cell-fit"><?php echo (!empty($zone_pickup[$id])) ? $zone_pickup[$id] : ''; ?></td>
-                                        <td class="text-center bg-warning bg-lighten-3"><?php echo array_sum($adult[$id]); ?></td>
-                                        <td class="text-center bg-info bg-lighten-3"><?php echo array_sum($child[$id]); ?></td>
-                                        <td class="text-center bg-warning bg-lighten-3"><?php echo array_sum($infant[$id]); ?></td>
-                                        <td class="text-center bg-info bg-lighten-3"><?php echo array_sum($foc[$id]); ?></td>
-                                        <!-- <td class="text-center"><?php echo !empty($bec_rate_total[$id]) ? number_format($book['total'][$mange['id'][$i]][$a] + array_sum($bec_rate_total[$id])) : number_format($book['total'][$mange['id'][$i]][$a]); ?></td> -->
-                                        <td class="text-nowrap"><b class="text-danger"><?php echo $book['cot'][$mange['id'][$i]][$a] > 0 ? number_format($book['cot'][$mange['id'][$i]][$a]) : ''; ?></b></td>
-                                        <td><b class="text-info">
-                                                <?php if (!empty($bec_id[$id])) {
-                                                    for ($e = 0; $e < count($bec_name[$id]); $e++) {
-                                                        echo $e == 0 ? $bec_name[$id][$e]  : ' : ' . $bec_name[$id][$e];
-                                                    }
-                                                }
-                                                echo !empty($book['note'][$mange['id'][$i]][$a]) ? ' / ' . $book['note'][$mange['id'][$i]][$a] : ''; ?>
-                                            </b></td>
-                                    </tr>
-                                <?php } ?>
-                                <tr>
-                                    <td colspan="15" style="padding: 5px;"><b>Remark : </b><?php echo $mange['note'][$i]; ?></td>
-                                </tr>
-                            <?php } ?>
-                        </tbody>
-                    </table>
+            .order__print-header { border: 1px solid #94a3b8; border-radius: 6px; padding: 7px 9px; margin-bottom: 7px; }
+            .order__print-title-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; border-bottom: 1px solid #cbd5e1; padding-bottom: 5px; margin-bottom: 5px; }
+            .order__print-brand { display: flex; align-items: center; gap: 9px; }
+            .order__print-brand img { height: 34px; }
+            .order__print-title { font-weight: 800; font-size: 16.5px; line-height: 1.2; }
+            .order__print-title b { color: #df3945; }
+            .order__print-sub { font-weight: 600; font-size: 10px; color: #334155; margin-top: 2px; line-height: 1.3; }
+            .order__print-page-info { text-align: right; min-width: 150px; }
+            .order__print-page-no { font-weight: 800; font-size: 13px; white-space: nowrap; }
+            .order__print-page-boat { font-weight: 700; font-size: 10.5px; color: #334155; white-space: nowrap; }
+            .order__print-generated { margin-top: 2px; font-weight: 700; font-size: 10px; color: #334155; white-space: nowrap; }
+            .order__print-meta { display: grid; grid-template-columns: 1.1fr 1.2fr 1fr .9fr; gap: 4px 8px; font-size: 11px; font-weight: 600; align-items: center; }
+            .order__print-meta b { font-weight: 800; }
+            .order__print-color { display: inline-block; padding: 1px 8px; border-radius: 99px; border: 1px solid #94a3b8; font-weight: 800; }
 
-                    <div class="text-center mt-1 pb-2">
-                        <h4>
-                            <div class="badge badge-pill badge-light-warning">
-                                <b class="text-danger">TOTAL <?php echo $total_tourist; ?></b> |
-                                Adult : <?php echo $total_adult; ?>
-                                Child : <?php echo $total_child; ?>
-                                Infant : <?php echo $total_infant; ?>
-                                FOC : <?php echo $total_foc; ?>
+            .order__print-kpi { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin-bottom: 7px; }
+            .order__print-kpi div { border: 1px solid #cbd5e1; border-top: 4px solid #1f5fbf; border-radius: 5px; padding: 4px 6px; font-size: 10px; font-weight: 700; line-height: 1.25; }
+            .order__print-kpi div:nth-child(1) { border-top-color: #f47b35; background: #fff7ed; }
+            .order__print-kpi div:nth-child(2) { border-top-color: #df3945; background: #fff1f2; }
+            .order__print-kpi div:nth-child(3) { border-top-color: #10a66a; background: #eaf8f1; }
+            .order__print-kpi div:nth-child(4) { border-top-color: #1f5fbf; background: #eef5ff; }
+            .order__print-kpi div:nth-child(5) { border-top-color: #7457c6; background: #f4f0ff; }
+            .order__print-kpi div:nth-child(6) { border-top-color: #65758b; background: #f8fafc; }
+            .order__print-kpi strong { display: block; font-size: 16.5px; line-height: 1.15; }
+
+            .order__print-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+            .order__print-table th { background: #111827; color: #fff; border: 1px solid #334155; padding: 5px 4px; font-size: 10.4px; line-height: 1.22; text-align: left; font-weight: 700; }
+            .order__print-table td { border: 1px solid #cbd5e1; padding: 5px 4px; font-size: 11px; line-height: 1.3; vertical-align: top; color: #111827; word-wrap: break-word; overflow-wrap: anywhere; }
+            .order__print-table tr { break-inside: avoid; page-break-inside: avoid; }
+            .order__print-table tbody tr:nth-child(even) td { background: #f8fafc; }
+            .order__print-table th:nth-child(1), .order__print-table td:nth-child(1) { width: 4%; text-align: center; }
+            .order__print-table th:nth-child(2), .order__print-table td:nth-child(2) { width: 8%; }
+            .order__print-table th:nth-child(3), .order__print-table td:nth-child(3) { width: 10%; }
+            .order__print-table th:nth-child(4), .order__print-table td:nth-child(4) { width: 16%; }
+            .order__print-table th:nth-child(5), .order__print-table td:nth-child(5) { width: 16%; }
+            .order__print-table th:nth-child(6), .order__print-table td:nth-child(6) { width: 12%; }
+            .order__print-table th:nth-child(7), .order__print-table td:nth-child(7) { width: 13%; }
+            .order__print-table th:nth-child(8), .order__print-table td:nth-child(8) { width: 7%; text-align: center; }
+            .order__print-table th:nth-child(9), .order__print-table td:nth-child(9) { width: 14%; }
+            .order__print-table th small { font-weight: 600; font-size: 8.8px; }
+
+            .order__print-seq { font-weight: 800; font-size: 12px; }
+            .order__print-time { font-weight: 800; font-size: 11.3px; color: #df3945; }
+            .order__print-strong { font-weight: 800; font-size: 11.5px; line-height: 1.25; }
+            .order__print-small { font-size: 9.7px; color: #334155; font-weight: 600; line-height: 1.28; }
+            .order__print-ref { font-weight: 800; color: #1f5fbf; }
+            .order__print-lang { display: inline-block; margin-top: 2px; font-size: 9.2px; font-weight: 800; color: #9a3412; background: #ffedd5; border-radius: 99px; padding: 0 6px; }
+            .order__print-pax { font-weight: 800; font-size: 13px; }
+            .order__print-cot { font-weight: 800; color: #df3945; }
+            .order__print-remark { font-size: 10.2px; font-weight: 700; color: #1f5fbf; line-height: 1.3; }
+            .order__print-empty { text-align: center; color: #65758b; font-weight: 700; padding: 14px !important; }
+
+            .order__print-boat-remark { border: 1px solid #94a3b8; padding: 6px 8px; font-size: 11px; line-height: 1.35; break-inside: avoid; page-break-inside: avoid; }
+            .order__print-table + .order__print-boat-remark { border-top: 0; }
+            .order__print-boat-total { margin-top: 4px; font-weight: 800; }
+            .order__print-boat-total b { color: #df3945; }
+            .order__print-footer { margin-top: 6px; display: flex; justify-content: space-between; gap: 8px; font-size: 9.3px; font-weight: 700; color: #334155; border-top: 1px solid #94a3b8; padding-top: 4px; break-inside: avoid; page-break-inside: avoid; }
+
+            @media print {
+                /* Bootstrap print sets body min-width:992px → browser shrinks the page ~75% and leaves blank space; reset to paper width */
+                html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; min-width: 0 !important; width: auto !important; }
+                .order__print-page { width: 100%; max-width: 100%; margin: 0; box-shadow: none; overflow: hidden; break-before: auto; page-break-before: auto; break-after: auto; page-break-after: auto; }
+                /* exactly one forced break between pages (avoids blank sheets) */
+                .order__print-page:not(:last-child) { break-after: page; page-break-after: always; }
+            }
+        </style>
+
+        <div class="order__print-pages" id="order-print-pages"></div>
+        <input type="hidden" id="name_img" name="name_img" value="<?php echo htmlspecialchars('ใบจัดเรือ - ' . $print_date_text, ENT_QUOTES, 'UTF-8'); ?>">
+
+        <!-- JS: paginate by measured height so every page keeps the header + page number -->
+        <script>
+            window.orderBoatPrint = (function() {
+                const BOATS = <?php echo json_encode($print_boats, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
+                const DATE_TEXT = <?php echo json_encode($print_date_text, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
+                const COMPANY = 'บริษัท บลู แพลนเน็ต ฮอลิเดย์ จํากัด • 124/343 หมู่ที่ 5 ตำบลรัษฎา อําเภอเมือง จังหวัดภูเก็ต 83000';
+                const LOGO = 'app-assets/images/logo/logo-500.png';
+                // Usable A4 height (297mm - 2x7mm ≈ 1069px) minus a safety buffer for browser print engines
+                const MAX_PAGE_PX = 1000;
+                let generatedAt = '';
+
+                const esc = (v) => String(v ?? '').replace(/[&<>'"]/g, (s) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[s]));
+                // Only allow hex / plain color names inside inline style
+                const safeColor = (v, addHash) => {
+                    const c = String(v ?? '').trim();
+                    if (/^#?[0-9a-f]{3,8}$/i.test(c)) return (c[0] === '#' ? c : (addHash ? '#' + c : c));
+                    if (/^[a-z]+$/i.test(c)) return c;
+                    return '';
+                };
+
+                function formatGeneratedAt(date) {
+                    try {
+                        const p = new Intl.DateTimeFormat('th-TH-u-ca-buddhist-nu-latn', {
+                            timeZone: 'Asia/Bangkok', day: '2-digit', month: '2-digit', year: 'numeric',
+                            hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+                        }).formatToParts(date).reduce((acc, x) => { acc[x.type] = x.value; return acc; }, {});
+                        return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute} น.`;
+                    } catch (e) {
+                        const pad = (n) => String(n).padStart(2, '0');
+                        return `${pad(date.getDate())}/${pad(date.getMonth() + 1)}/${date.getFullYear() + 543} ${pad(date.getHours())}:${pad(date.getMinutes())} น.`;
+                    }
+                }
+
+                function headerHTML(boat, info) {
+                    const bg = safeColor(boat.color_hex, true);
+                    const fg = safeColor(boat.text_color, false);
+                    const colorStyle = (bg ? `background:${bg};` : '') + (fg ? `color:${fg};` : '');
+                    return `<div class="order__print-header">
+                        <div class="order__print-title-row">
+                            <div class="order__print-brand">
+                                <img src="${LOGO}" alt="">
+                                <div>
+                                    <div class="order__print-title">ใบจัดเรือ • <b>${esc(boat.name)}</b></div>
+                                    <div class="order__print-sub">${COMPANY}</div>
+                                </div>
                             </div>
-                        </h4>
-                    </div>
+                            <div class="order__print-page-info">
+                                <div class="order__print-page-no">หน้า ${info.page} / ${info.total}</div>
+                                <div class="order__print-page-boat">เรือลำนี้ หน้า ${info.boatPage} / ${info.boatTotal}</div>
+                                <div class="order__print-generated">พิมพ์เมื่อ ${esc(generatedAt)}</div>
+                            </div>
+                        </div>
+                        <div class="order__print-meta">
+                            <span><b>วันที่:</b> ${esc(DATE_TEXT)}</span>
+                            <span><b>ไกด์:</b> ${esc(boat.guide) || '-'}</span>
+                            <span><b>เคาน์เตอร์:</b> ${esc(boat.counter) || '-'}</span>
+                            <span><b>สี:</b> <span class="order__print-color" style="${colorStyle}">${esc(boat.color_name) || '-'}</span></span>
+                        </div>
+                    </div>`;
+                }
 
-                    <div class="pagebreak"></div>
-            <?php }
-            } ?>
-            <input type="hidden" id="name_img" name="name_img" value="<?php echo 'ใบจัดเรือ - ' . date('j F Y', strtotime($date_travel)); ?>">
-            <!-- Body ends -->
-        </div>
+                function kpiHTML(boat) {
+                    const s = boat.sum;
+                    const total = s.adult + s.child + s.infant + s.foc;
+                    return `<div class="order__print-kpi">
+                        <div>Booking<strong>${boat.rows.length}</strong>รายการ</div>
+                        <div>TOTAL<strong>${total}</strong>คน</div>
+                        <div>Adult<strong>${s.adult}</strong>ผู้ใหญ่</div>
+                        <div>Child<strong>${s.child}</strong>เด็ก</div>
+                        <div>Infant<strong>${s.infant}</strong>ทารก</div>
+                        <div>FOC<strong>${s.foc}</strong>ฟรี</div>
+                    </div>`;
+                }
+
+                function rowHTML(r) {
+                    const programSub = r.category ? `<div class="order__print-small">(${esc(r.category)})</div>` : '';
+                    const lang = r.language ? `<span class="order__print-lang">${esc(r.language)}</span>` : '';
+                    const cot = r.cot ? `<div class="order__print-cot">COT ${esc(r.cot)}</div>` : '';
+                    const remark = r.remark ? `<div class="order__print-remark">${esc(r.remark)}</div>` : '';
+                    return `<tr>
+                        <td><span class="order__print-seq">${r.seq}</span></td>
+                        <td><span class="order__print-time">${esc(r.time)}</span></td>
+                        <td><div class="order__print-strong">${esc(r.car)}</div><div class="order__print-small">${esc(r.driver)}</div></td>
+                        <td><div class="order__print-strong">${esc(r.hotel)}</div>${r.zone ? `<div class="order__print-small">โซน: ${esc(r.zone)}</div>` : ''}</td>
+                        <td><div class="order__print-strong">${esc(r.guest)}</div>${r.phone ? `<div class="order__print-small">${esc(r.phone)}</div>` : ''}${r.nation ? `<div class="order__print-small">${esc(r.nation)}</div>` : ''}</td>
+                        <td><div class="order__print-ref">${esc(r.voucher)}</div><div class="order__print-small">${esc(r.agent)}</div></td>
+                        <td><div>${esc(r.program)}</div>${programSub}${lang}</td>
+                        <td><div class="order__print-pax">${r.adult + r.child + r.infant + r.foc}</div><div class="order__print-small">${r.adult}/${r.child}/${r.infant}/${r.foc}</div></td>
+                        <td>${cot}${remark}</td>
+                    </tr>`;
+                }
+
+                function boatRemarkHTML(boat) {
+                    const s = boat.sum;
+                    return `<div class="order__print-boat-remark">
+                        <div><b>Remark :</b> ${esc(boat.note)}</div>
+                        <div class="order__print-boat-total"><b>TOTAL ${s.adult + s.child + s.infant + s.foc}</b> | Adult : ${s.adult} &nbsp; Child : ${s.child} &nbsp; Infant : ${s.infant} &nbsp; FOC : ${s.foc}</div>
+                    </div>`;
+                }
+
+                function pageHTML(boat, part, info) {
+                    const th = safeColor(boat.darken, true);
+                    const thStyle = th ? ` style="background:${th};"` : '';
+                    const rows = part.rows.length ? part.rows.map(rowHTML).join('') : '<tr><td colspan="9" class="order__print-empty">ไม่มีรายการ booking</td></tr>';
+                    // Continuation page holding only the boat remark → skip the empty table
+                    const showTable = part.rows.length > 0 || boat.rows.length === 0;
+                    return headerHTML(boat, info) +
+                        (part.kpi ? kpiHTML(boat) : '') +
+                        (showTable ? `<table class="order__print-table"><thead><tr${thStyle}>
+                            <th>#</th><th>เวลารับ</th><th>รถ / Driver</th><th>โรงแรม / โซน</th><th>ลูกค้า / โทร</th>
+                            <th>V/C / เอเยนต์</th><th>โปรแกรม / ภาษา</th><th>Pax<br><small>A/C/Inf/FOC</small></th><th>COT / Remark</th>
+                        </tr></thead><tbody>${rows}</tbody></table>` : '') +
+                        (part.remark ? boatRemarkHTML(boat) : '') +
+                        `<div class="order__print-footer"><span>ใบจัดเรือ • ${esc(boat.name)} • ${esc(DATE_TEXT)} • หากกระดาษหลุดจากชุด ให้ดูชื่อเรือ / วันที่</span><span>หน้า ${info.page} / ${info.total}</span></div>`;
+                }
+
+                function measure(host, boat, part) {
+                    host.innerHTML = '';
+                    const sec = document.createElement('section');
+                    sec.className = 'order__print-page';
+                    sec.innerHTML = pageHTML(boat, part, { page: 88, total: 88, boatPage: 88, boatTotal: 88 });
+                    host.appendChild(sec);
+                    return sec.scrollHeight;
+                }
+
+                // Greedy pagination: whole bookings move to the next page, text never shrinks
+                function paginateBoat(host, boat) {
+                    const items = boat.rows.map((row, idx) => ({ type: 'row', row: Object.assign({ seq: idx + 1 }, row) }));
+                    items.push({ type: 'remark' });
+                    const parts = [];
+                    let current = [];
+                    const toPart = (list, isFirst) => ({
+                        kpi: isFirst,
+                        rows: list.filter((x) => x.type === 'row').map((x) => x.row),
+                        remark: list.some((x) => x.type === 'remark')
+                    });
+                    items.forEach((item) => {
+                        const candidate = current.concat(item);
+                        if (current.length && measure(host, boat, toPart(candidate, parts.length === 0)) > MAX_PAGE_PX) {
+                            parts.push(toPart(current, parts.length === 0));
+                            current = [item];
+                        } else {
+                            current = candidate;
+                        }
+                    });
+                    if (current.length) parts.push(toPart(current, parts.length === 0));
+                    return parts;
+                }
+
+                function build() {
+                    generatedAt = formatGeneratedAt(new Date());
+                    const container = document.getElementById('order-print-pages');
+                    if (!container) return 0;
+                    const host = document.createElement('div');
+                    host.className = 'order__print-pages order__print-measure';
+                    document.body.appendChild(host);
+
+                    const plan = BOATS.map((boat) => ({ boat, parts: paginateBoat(host, boat) }));
+                    host.remove();
+
+                    const total = plan.reduce((n, p) => n + p.parts.length, 0);
+                    let page = 0;
+                    container.innerHTML = '';
+                    plan.forEach(({ boat, parts }) => {
+                        parts.forEach((part, idx) => {
+                            page++;
+                            const sec = document.createElement('section');
+                            sec.className = 'order__print-page';
+                            sec.innerHTML = pageHTML(boat, part, { page, total, boatPage: idx + 1, boatTotal: parts.length });
+                            container.appendChild(sec);
+                        });
+                    });
+                    return total;
+                }
+
+                // Load every font weight used before measuring; fonts.ready alone resolves
+                // before not-yet-requested weights are fetched, which skews the page split
+                function ready() {
+                    if (!document.fonts || !document.fonts.load) return Promise.resolve();
+                    const sample = 'ใบจัดเรือ Booking 0123';
+                    const loads = ['400', '600', '700', '800'].map((w) => document.fonts.load(`${w} 11px "Noto Sans Thai"`, sample));
+                    const timeout = new Promise((resolve) => setTimeout(resolve, 4000));
+                    return Promise.race([Promise.all(loads).catch(() => {}), timeout]).then(() => document.fonts.ready);
+                }
+
+                // Rebuild on manual Ctrl+P so "printed at" time stays current
+                window.addEventListener('beforeprint', build);
+                return { build, ready };
+            })();
+        </script>
     <?php
     }
 } elseif (isset($_GET['action']) && $_GET['action'] == "check_in" && !empty($_GET['travel_date']) && !empty($_GET['manage_id'])) {
