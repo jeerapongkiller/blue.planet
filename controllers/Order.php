@@ -1218,7 +1218,8 @@ class Order extends DB
             }
 
             // $query .= " ORDER BY CUS.id ASC";
-            $query .= " ORDER BY BT.pickup_type DESC, BORDB.arrange ASC, CATE.name DESC, CUS.id ASC";
+            // Same order as order-boat/manage: arrange ASC (new/moved = 0 on top), then latest added first
+            $query .= " ORDER BY BORDB.arrange ASC, BORDB.id DESC, CATE.name DESC, CUS.id ASC";
         }
 
         $statement = $this->connection->prepare($query);
@@ -1599,6 +1600,64 @@ class Order extends DB
         }
 
         return false;
+    }
+
+    /**
+     * Move a booking to another boat.
+     * Re-creates the booking_order_boat row (new id) so the moved booking is listed
+     * on top of the target boat, like a newly added booking.
+     */
+    public function move_booking_manage_boat(int $id, int $booking_id, int $manage_id)
+    {
+        # --- current row --- #
+        $statement = $this->connection->prepare("SELECT manage_id FROM booking_order_boat WHERE id = ? AND booking_id = ?");
+        $statement->bind_param("ii", $id, $booking_id);
+        $statement->execute();
+        $current = $statement->get_result()->fetch_assoc();
+
+        if (empty($current)) {
+            return false;
+        }
+
+        # --- same boat: keep row as is --- #
+        if ((int) $current['manage_id'] === $manage_id) {
+            return true;
+        }
+
+        # --- travel_date of booking must match target boat (checked before deleting) --- #
+        $statement = $this->connection->prepare("SELECT travel_date FROM booking_products WHERE booking_id = ?");
+        $statement->bind_param("i", $booking_id);
+        $statement->execute();
+        $booking = $statement->get_result()->fetch_assoc();
+
+        $statement = $this->connection->prepare("SELECT travel_date FROM order_boat WHERE id = ?");
+        $statement->bind_param("i", $manage_id);
+        $statement->execute();
+        $boat = $statement->get_result()->fetch_assoc();
+
+        if (empty($booking) || empty($boat) || substr($booking['travel_date'], 0, 10) !== substr($boat['travel_date'], 0, 10)) {
+            return false;
+        }
+
+        # --- delete old row + insert new row in one transaction --- #
+        $this->connection->begin_transaction();
+        try {
+            $statement = $this->connection->prepare("DELETE FROM booking_order_boat WHERE id = ?");
+            $statement->bind_param("i", $id);
+            $statement->execute();
+
+            $new_id = $this->insert_booking_manage_boat(0, $booking_id, $manage_id);
+            if ($new_id === false) {
+                $this->connection->rollback();
+                return false;
+            }
+
+            $this->connection->commit();
+            return true;
+        } catch (Exception $e) {
+            $this->connection->rollback();
+            return false;
+        }
     }
 
     // public function insert_booking_manage_boat(int $arrange, int $booking_id, int $manage_id)

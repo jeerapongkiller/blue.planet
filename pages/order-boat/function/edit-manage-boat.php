@@ -14,7 +14,8 @@ if (isset($_POST['action']) && $_POST['action'] == "edit" && (!empty($_POST['edi
     if ($bo_mange_id == 0 && $brfore_manage_id == 0 && $booking_id > 0 && $edit_manage > 0) {
         $response = $manageObj->insert_booking_manage_boat(0, $booking_id, $edit_manage);
     } elseif ($bo_mange_id > 0 && $brfore_manage_id > 0 && $booking_id > 0 && $edit_manage > 0) {
-        $response = $manageObj->update_booking_manage_boat(0, $booking_id, $edit_manage, $bo_mange_id);
+        // Move to another boat: re-create the row so it is listed on top of the target boat
+        $response = $manageObj->move_booking_manage_boat((int) $bo_mange_id, (int) $booking_id, (int) $edit_manage);
     } elseif ($bo_mange_id > 0 && $brfore_manage_id > 0 && $booking_id > 0 && $edit_manage == 0) {
         $response = $manageObj->delete_booking_manage_boat($bo_mange_id, 0, $brfore_manage_id);
     }

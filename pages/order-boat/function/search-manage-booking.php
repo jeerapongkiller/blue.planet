@@ -60,6 +60,8 @@ if (isset($_POST['action']) && $_POST['action'] == "search" && isset($_POST['dat
             if (($booking['mange_id'] == $manage_id && $booking['mange_id'] > 0) && in_array($booking['id'], $first_manage_bo) == false) {
                 $first_manage_bo[] = $booking['id'];
                 $manage_bo[] = !empty($booking['id']) ? $booking['id'] : 0;
+                $manage_boman_id[] = !empty($booking['boman_id']) ? (int) $booking['boman_id'] : 0;
+                $manage_arrange[] = !empty($booking['boman_arrange']) ? (int) $booking['boman_arrange'] : 0;
                 // $manage_adult[] = !empty($booking['bpr_adult']) ? $booking['bpr_adult'] : 0;
                 // $manage_child[] = !empty($booking['bpr_child']) ? $booking['bpr_child'] : 0;
                 // $manage_infant[] = !empty($booking['bpr_infant']) ? $booking['bpr_infant'] : 0;
@@ -87,6 +89,22 @@ if (isset($_POST['action']) && $_POST['action'] == "search" && isset($_POST['dat
                 $foc[$booking['id']][] = !empty($booking['bpr_foc']) ? $booking['bpr_foc'] : 0;
             }
         }
+    }
+
+    # --- Sort bookings already in this boat: arrange ASC (new/moved = 0 on top, then manual drag order), then latest added first --- #
+    if (!empty($manage_bo)) {
+        $new_order = array_keys($manage_bo);
+        usort($new_order, fn($a, $b) => [$manage_arrange[$a], $manage_boman_id[$b]] <=> [$manage_arrange[$b], $manage_boman_id[$a]]);
+        $reorder = fn($list) => array_map(fn($k) => $list[$k], $new_order);
+        $manage_bo = $reorder($manage_bo);
+        $manage_book_full = $reorder($manage_book_full);
+        $manage_voucher_no = $reorder($manage_voucher_no);
+        $manage_agent_name = $reorder($manage_agent_name);
+        $manage_cus_name = $reorder($manage_cus_name);
+        $manage_product_name = $reorder($manage_product_name);
+        $manage_booktye_name = $reorder($manage_booktye_name);
+        $manage_hotel_name = $reorder($manage_hotel_name);
+        $manage_note = $reorder($manage_note);
     }
 ?>
     <div class="d-flex justify-content-between align-items-center header-actions mx-1 row mt-75">

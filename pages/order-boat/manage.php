@@ -118,6 +118,7 @@ if (!empty($bookings)) {
             $book['cot'][$booking['mange_id']][] = !empty($booking['total_paid']) ? $booking['total_paid'] : 0;
             $book['total'][$booking['mange_id']][] = $booking['booktye_id'] == 1 ? ($booking['bpr_adult'] * $booking['rate_adult']) + ($booking['bpr_child'] * $booking['rate_child']) + ($booking['rate_infant'] * $booking['rate_infant']) : $booking['rate_private'];
             $book['bo_mange_id'][$booking['mange_id']][] = !empty($booking['boman_id']) ? $booking['boman_id'] : 0;
+            $book['arrange'][$booking['mange_id']][] = !empty($booking['boman_arrange']) ? (int) $booking['boman_arrange'] : 0;
         }
 
         # --- get value rates --- #
@@ -164,6 +165,23 @@ if (!empty($bookings)) {
             $managet['driver'][$booking['id']][$retrun_t] = !empty($booking['driver_name']) ? $booking['driver_name'] : '';
             $managet['pickup'][$booking['id']][] = !empty($booking['pickup']) ? $booking['pickup'] : 0;
             $managet['dropoff'][$booking['id']][] = !empty($booking['dropoff']) ? $booking['dropoff'] : 0;
+        }
+    }
+}
+# --- Sort bookings in each boat: arrange ASC (new/moved = 0 on top, then manual drag order), then latest added first --- #
+if (!empty($book['id'])) {
+    foreach (array_keys($book['id']) as $book_mange_id) {
+        if (empty($book_mange_id) || empty($book['bo_mange_id'][$book_mange_id])) {
+            continue; // skip bookings not assigned to any boat
+        }
+        $sort_arrange = $book['arrange'][$book_mange_id];
+        $sort_boman = $book['bo_mange_id'][$book_mange_id];
+        $new_order = array_keys($sort_boman);
+        usort($new_order, fn($a, $b) => [$sort_arrange[$a], $sort_boman[$b]] <=> [$sort_arrange[$b], $sort_boman[$a]]);
+        foreach ($book as $field => $values) {
+            if (isset($values[$book_mange_id])) {
+                $book[$field][$book_mange_id] = array_map(fn($k) => $values[$book_mange_id][$k], $new_order);
+            }
         }
     }
 }
